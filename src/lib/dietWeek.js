@@ -1,5 +1,5 @@
 import { parseExclusions, sanitizeMeals } from './foodExclusions.js'
-import { DIAS, buildRecommendations, buildShoppingList, fitDayToTarget, hasMealSet, sumMacros } from './dietTargets.js'
+import { DIAS, buildRecommendations, buildShoppingList, hasMealSet, reconcileDay, sumMacros } from './dietTargets.js'
 
 function norm(value) {
   return String(value || '')
@@ -49,7 +49,7 @@ function cleanDays(dias, terms) {
 }
 
 function withTargets(dias, targets) {
-  return (dias || []).map((day) => fitDayToTarget(day, targets))
+  return (dias || []).map((day) => reconcileDay(day, targets))
 }
 
 export function assemblePlan({ targets, dias, profile, goal }) {

@@ -215,7 +215,9 @@ export const MEAL_KCAL_SHARE = {
   cena: 0.25,
 }
 
-const SNACKS = new Set(['colacion_manana', 'colacion_tarde'])
+export function energyKcal(hc, protein, fat) {
+  return 4 * num(hc) + 4 * num(protein) + 9 * num(fat)
+}
 
 export function mealCalorieTargets(dayKcal) {
   const goal = num(dayKcal)
@@ -267,57 +269,72 @@ function scaleAmounts(text, factor) {
   })
 }
 
-function scaleMeal(meal, factor) {
-  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 0.04) return meal
-  const ingredientes = (meal.ingredientes || []).map((ing) => {
-    const grams = Number(ing.gramos)
+function clampFactor(actual, target) {
+  if (actual < 8 || target < 8) return 1
+  return Math.min(1.45, Math.max(0.7, target / actual))
+}
+
+function groupFactor(ingredient, factors) {
+  const section = stripAccents(`${ingredient?.seccion || ''} ${ingredient?.item || ''}`)
+  if (/aceite|aguacate|nuez|almendra|cacahuate|semilla|grasa|oleag/.test(section)) return factors.fat
+  if (/pollo|pavo|res|cerdo|pescado|atun|huevo|carne|pechuga|bistec|filete|camar|prote/.test(section)) return factors.prot
+  if (/leche|yogur|queso|lact/.test(section)) return (factors.prot + factors.fat) / 2
+  if (/frijol|lenteja|garbanzo|legum/.test(section)) return (factors.carb + factors.prot) / 2
+  if (/tortilla|arroz|avena|papa|pan|elote|maiz|fruta|verdura|jitomate|calabaza|chayote/.test(section)) return factors.carb
+  return 1
+}
+
+function describeIngredient(ingredient) {
+  const grams = ingredient.gramos ? `${ingredient.gramos} g` : ''
+  const medida = String(ingredient.medida || '').trim()
+  if (!medida) return grams ? `${ingredient.item} (${grams})` : ingredient.item
+  if (/^\d+\s*g$/i.test(medida)) return `${ingredient.item} (${grams || medida})`
+  return `${ingredient.item} (${[medida, grams].filter(Boolean).join(', ')})`
+}
+
+function reconcileMeal(meal, factors) {
+  const ingredientes = (meal.ingredientes || []).map((ingredient) => {
+    const factor = factors ? groupFactor(ingredient, factors) : 1
+    const grams = Number(ingredient.gramos)
     return {
-      ...ing,
-      gramos: Number.isFinite(grams) && grams > 0 ? Math.max(5, Math.round((grams * factor) / 5) * 5) : ing.gramos,
-      medida: scaleAmounts(ing.medida, factor),
+      ...ingredient,
+      gramos: Number.isFinite(grams) && grams > 0 ? Math.max(5, Math.round((grams * factor) / 5) * 5) : ingredient.gramos,
+      medida: scaleAmounts(ingredient.medida, factor),
     }
   })
+  const hc = Math.max(0, Math.round(num(meal.carbohidratos_g) * (factors?.carb || 1)))
+  const prot = Math.max(0, Math.round(num(meal.proteina_g) * (factors?.prot || 1)))
+  const fat = Math.max(0, Math.round(num(meal.grasas_g) * (factors?.fat || 1)))
   return {
     ...meal,
-    porcion: scaleAmounts(meal.porcion, factor),
-    calorias: Math.max(0, Math.round(num(meal.calorias) * factor)),
-    carbohidratos_g: Math.max(0, Math.round(num(meal.carbohidratos_g) * factor)),
-    proteina_g: Math.max(0, Math.round(num(meal.proteina_g) * factor)),
-    grasas_g: Math.max(0, Math.round(num(meal.grasas_g) * factor)),
+    carbohidratos_g: hc,
+    proteina_g: prot,
+    grasas_g: fat,
+    calorias: energyKcal(hc, prot, fat),
     ingredientes,
+    porcion: ingredientes.length ? ingredientes.map(describeIngredient).join('; ') : meal.porcion,
   }
 }
 
-export function fitDayToTarget(day, targets) {
+export function reconcileDay(day, targets) {
+  if (!day?.comidas?.length) return day
+  const quoted = {
+    ...day,
+    comidas: day.comidas.map((meal) => reconcileMeal(meal, null)),
+  }
   const goal = num(targets?.calorias_diarias)
-  if (!goal || !hasMealSet(day?.comidas)) return day
-  const current = sumMacros(day.comidas).calorias
-  if (current < 200 || Math.abs(current - goal) / goal <= 0.05) {
-    return { ...day, totales: sumMacros(day.comidas) }
+  if (!goal || !hasMealSet(quoted.comidas)) {
+    return { ...quoted, totales: sumMacros(quoted.comidas) }
   }
-  const wanted = mealCalorieTargets(goal)
-  let meals = day.comidas.map((meal) => {
-    const actual = num(meal.calorias)
-    const target = wanted[meal.tipo]
-    if (actual < 20 || !target) return meal
-    const cap = SNACKS.has(meal.tipo) ? 1.8 : 2.2
-    const factor = Math.min(cap, Math.max(0.55, target / actual))
-    return scaleMeal(meal, factor)
-  })
-  const after = sumMacros(meals).calorias
-  const gap = goal - after
-  if (Math.abs(gap) > goal * 0.03 && after > 0) {
-    const mains = meals.filter((meal) => !SNACKS.has(meal.tipo) && num(meal.calorias) > 0)
-    const mainSum = mains.reduce((sum, meal) => sum + num(meal.calorias), 0) || 1
-    meals = meals.map((meal) => {
-      if (SNACKS.has(meal.tipo) || num(meal.calorias) <= 0) return meal
-      const extra = gap * (num(meal.calorias) / mainSum)
-      const factor = (num(meal.calorias) + extra) / num(meal.calorias)
-      if (factor < 0.75 || factor > 1.4) return meal
-      return scaleMeal(meal, factor)
-    })
+  const totals = sumMacros(quoted.comidas)
+  const factors = {
+    carb: clampFactor(totals.carbohidratos_g, targets.carbohidratos_g),
+    prot: clampFactor(totals.proteina_g, targets.proteina_g),
+    fat: clampFactor(totals.grasas_g, targets.grasas_g),
   }
-  return { ...day, comidas: meals, totales: sumMacros(meals) }
+  const close = [factors.carb, factors.prot, factors.fat].every((factor) => Math.abs(factor - 1) <= 0.08)
+  const comidas = close ? quoted.comidas : quoted.comidas.map((meal) => reconcileMeal(meal, factors))
+  return { ...day, comidas, totales: sumMacros(comidas) }
 }
 
 function sectionOf(raw) {

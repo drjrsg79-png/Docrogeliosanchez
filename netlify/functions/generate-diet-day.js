@@ -1,5 +1,5 @@
 import { rateLimitAndSize } from './_shared/guard.mjs'
-import { mealCalorieTargets } from '../../src/lib/dietTargets.js'
+import { energyKcal, mealCalorieTargets } from '../../src/lib/dietTargets.js'
 import {
   exclusionInstruction,
   exclusionsRemain,
@@ -142,19 +142,24 @@ export default async function handler(request) {
 
     const porTiempo = mealCalorieTargets(kcal)
     const tiposList = seg.tipos.join(', ')
-    const bloque = seg.tipos.map((tipo) => `${tipo}: cerca de ${porTiempo[tipo]} kcal`).join('; ')
     const sumaBloque = seg.tipos.reduce((sum, tipo) => sum + (porTiempo[tipo] || 0), 0)
+    const share = (tipo) => (porTiempo[tipo] || 0) / kcal
+    const bloque = seg.tipos.map((tipo) => {
+      const parte = share(tipo)
+      return `${tipo}: cerca de ${Math.round(hc * parte)} g HC, ${Math.round(prot * parte)} g prot y ${Math.round(fat * parte)} g grasa`
+    }).join('; ')
     const systemPrompt = `Eres un médico internista y nutriólogo clínico que elabora parte del menú de un día para el consultorio del Dr. José Rogelio Sánchez García, en México. No menciones inteligencia artificial ni que eres un modelo. Responde ÚNICAMENTE un JSON compacto, sin markdown.
 
 Día: "${day}". Bloque: ${seg.label}. Tema: ${theme || 'comida casera mexicana'}.
 Objetivo: ${goal || 'alimentación saludable'}. Peso: ${currentWeight || 's/d'} kg. Estatura: ${heightCm || 's/d'} cm.
-Meta del DÍA COMPLETO (5 tiempos): ${kcal} kcal, ${hc} g HC, ${prot} g prot, ${fat} g grasa.
-Calorías que este bloque SÍ debe alcanzar, sin quedarse corto: ${bloque}. Suma del bloque: cerca de ${sumaBloque} kcal.
-Si un tiempo queda por debajo, aumenta la porción de tortilla, arroz, avena, frijol, pollo, huevo, queso panela o aceite. No uses azúcar, miel, jugo ni refresco para completar las calorías.
+Meta del DÍA COMPLETO: ${kcal} kcal, que salen de ${hc} g HC, ${prot} g prot y ${fat} g grasa.
+Macros de ESTE bloque, que sí debes alcanzar: ${bloque}.
+La energía de cada tiempo es 4*h + 4*pr + 9*g. El campo k tiene que ser esa cuenta, no otro número.
+Si faltan hidratos, sube tortilla, arroz, avena, papa o fruta. Si sobra proteína, baja la carne. Si falta grasa, sube el aceite o el aguacate en cucharaditas. No uses azúcar, miel, jugo ni refresco.
 ${condiciones.join('\n')}
 ${yaUsados}
 
-Reglas: exactamente ${seg.count} tiempos, en este orden: ${tiposList}. Platillos mexicanos caseros, distintos a los ya usados. Porción en medida casera Y gramos, del tamaño que cumpla las kcal. Máximo 5 ingredientes por comida. "seccion" una de: Frutas; Verduras y hortalizas; Proteínas; Lácteos; Cereales y tubérculos; Leguminosas; Grasas y oleaginosas; Abarrotes y otros. No pongas precios ni marcas. Sé breve en el texto, pero cumple las calorías.
+Reglas: exactamente ${seg.count} tiempos, en este orden: ${tiposList}. Platillos mexicanos caseros, distintos a los ya usados. Porción en medida casera Y gramos, acorde con h, pr y g. Máximo 5 ingredientes por comida. "seccion" una de: Frutas; Verduras y hortalizas; Proteínas; Lácteos; Cereales y tubérculos; Leguminosas; Grasas y oleaginosas; Abarrotes y otros. No pongas precios ni marcas. Sé breve en el texto.
 
 Forma: {"c":[{"t":"desayuno","p":"nombre","po":"medidas y g","i":[["item","1 taza",150,"Verduras y hortalizas"]],"k":0,"h":0,"pr":0,"g":0,"e":"equivalencia breve"}]}`
 
@@ -218,6 +223,25 @@ Forma: {"c":[{"t":"desayuno","p":"nombre","po":"medidas y g","i":[["item","1 taz
     }
     if (exclusiones.length && (exclusionsRemain(parsed.comidas, exclusiones) || parsed.comidas.some((meal) => meal.platillo === 'Platillo casero ajustado'))) {
       return json({ error: 'El menú incluyó un alimento que pediste evitar. Intenta de nuevo.' }, 500)
+    }
+
+    const withEnergy = (menu) => ({
+      comidas: (menu.comidas || []).map((meal) => ({
+        ...meal,
+        calorias: energyKcal(meal.carbohidratos_g, meal.proteina_g, meal.grasas_g),
+      })),
+    })
+    parsed = withEnergy(parsed)
+    const blockEnergy = (menu) => menu.comidas.reduce((sum, meal) => sum + meal.calorias, 0)
+    const got = blockEnergy(parsed)
+    if (sumaBloque && Math.abs(got - sumaBloque) / sumaBloque > 0.12) {
+      console.log('diet_energy_retry', day, segment, got, sumaBloque)
+      try {
+        const again = withEnergy(await askModel(`Los macros anteriores suman ${got} kcal (4*h+4*pr+9*g) y este bloque debe quedar cerca de ${sumaBloque} kcal. Corrige h, pr y g. k tiene que ser esa cuenta.`))
+        if (Math.abs(blockEnergy(again) - sumaBloque) < Math.abs(got - sumaBloque)) parsed = again
+      } catch (err) {
+        console.log('diet_energy_retry_fail', err.message)
+      }
     }
 
     return json(parsed)

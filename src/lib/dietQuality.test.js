@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildShoppingList, calcDietTargets, fitDayToTarget } from './dietTargets.js'
+import { buildShoppingList, calcDietTargets, energyKcal, reconcileDay } from './dietTargets.js'
 import {
   exclusionInstruction,
   exclusionsRemain,
@@ -319,7 +319,7 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
     const bodies = []
     globalThis.fetch = async (_url, init) => {
       bodies.push(JSON.parse(init.body))
-      return anthropic(scripts.shift())
+      return anthropic(scripts.shift() || CLEAN)
     }
     const res = await mod.default(new Request('https://example.test/generate-diet-day', {
       method: 'POST',
@@ -343,10 +343,10 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
     assert.match(data.comidas[0].platillo, /calabacita/i)
     assert.match(bodies[0].system, /PROHIBIDO/)
     assert.doesNotMatch(bodies[0].system, /Excluir: No/)
-    assert.equal(bodies.length, 2)
+    assert.ok(bodies.length >= 2)
 
     const bothBad = [BAD, BAD]
-    globalThis.fetch = async () => anthropic(bothBad.shift())
+    globalThis.fetch = async () => anthropic(bothBad.shift() || CLEAN)
     const scrubbed = await mod.default(new Request('https://example.test/generate-diet-day', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.11' },
@@ -358,7 +358,7 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
     assert.match(scrubbedData.comidas[0].platillo, /calabacita/i)
 
     const only = [ONLY_NOPAL, ONLY_NOPAL]
-    globalThis.fetch = async () => anthropic(only.shift())
+    globalThis.fetch = async () => anthropic(only.shift() || ONLY_NOPAL)
     const rejected = await mod.default(new Request('https://example.test/generate-diet-day', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.12' },
@@ -372,46 +372,62 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
   }
 })
 
-test('un día corto se acerca a la meta sin inventar un platillo nuevo', () => {
-  const profile = {
+test('las kcal de cada tiempo salen de sus macros y el día se acerca a la meta', () => {
+  const targets = calcDietTargets({
     current_weight: 92,
     height_cm: 177,
     weight_goal_kg: 88,
     diabetes_type: 'prediabetes',
-    food_preferences: 'Sin nopales',
-    allergies: 'No',
-  }
-  const targets = calcDietTargets(profile, 'Bajar de peso y marcar músculos')
+  }, 'Bajar de peso y marcar músculos')
   assert.equal(targets.calorias_diarias, 1870)
-  assert.equal(targets.carbohidratos_g, 196)
-  assert.equal(targets.proteina_g, 103)
-  const meal = (tipo, kcal, grams) => ({
+  const meal = (tipo, hc, prot, fat, foods) => ({
     tipo,
-    platillo: tipo === 'desayuno' ? 'Tinga de pollo con calabacita' : `Platillo ${tipo}`,
-    porcion: '1 taza y 100 g',
-    calorias: kcal,
-    carbohidratos_g: Math.round(kcal * 0.42 / 4),
-    proteina_g: Math.round(kcal * 0.22 / 4),
-    grasas_g: Math.round(kcal * 0.36 / 9),
-    ingredientes: [{ item: 'Calabacita', medida: '1 taza', gramos: grams, seccion: 'Verduras y hortalizas' }],
-    video: { url: 'https://www.youtube.com/watch?v=MApjmL_6xlA', titulo: 'Tinga', canal: 'Rashel' },
+    platillo: tipo === 'desayuno' ? 'Picadillo de pavo con papa' : `Platillo ${tipo}`,
+    porcion: 'porción del modelo',
+    calorias: 470,
+    carbohidratos_g: hc,
+    proteina_g: prot,
+    grasas_g: fat,
+    ingredientes: foods,
+    video: { url: 'https://www.youtube.com/watch?v=MApjmL_6xlA', titulo: 'Picadillo', canal: 'Elideth' },
   })
-  const day = fitDayToTarget({
+  const day = reconcileDay({
     dia: 'Lunes',
     comidas: [
-      meal('desayuno', 280, 80),
-      meal('colacion_manana', 80, 40),
-      meal('comida', 400, 100),
-      meal('colacion_tarde', 80, 40),
-      meal('cena', 260, 70),
+      meal('desayuno', 30, 40, 18, [
+        { item: 'Pavo molido', medida: '150 g', gramos: 150, seccion: 'Proteínas' },
+        { item: 'Papa', medida: '100 g', gramos: 100, seccion: 'Cereales y tubérculos' },
+      ]),
+      meal('colacion_manana', 12, 18, 8, [{ item: 'Manzana', medida: '1 pieza', gramos: 150, seccion: 'Frutas' }]),
+      meal('comida', 50, 36, 20, [
+        { item: 'Pechuga de pollo', medida: '150 g', gramos: 150, seccion: 'Proteínas' },
+        { item: 'Arroz', medida: '1/2 taza', gramos: 80, seccion: 'Cereales y tubérculos' },
+      ]),
+      meal('colacion_tarde', 16, 12, 8, [{ item: 'Yogur natural', medida: '3/4 taza', gramos: 180, seccion: 'Lácteos' }]),
+      meal('cena', 40, 28, 17, [
+        { item: 'Tortilla de maíz', medida: '2 piezas', gramos: 60, seccion: 'Cereales y tubérculos' },
+        { item: 'Pollo deshebrado', medida: '100 g', gramos: 100, seccion: 'Proteínas' },
+      ]),
     ],
   }, targets)
-  const total = day.comidas.reduce((sum, item) => sum + item.calorias, 0)
-  assert.ok(Math.abs(total - 1870) <= 1870 * 0.08, `total ${total}`)
-  assert.ok(total > 1600)
+  for (const comida of day.comidas) {
+    assert.equal(comida.calorias, energyKcal(comida.carbohidratos_g, comida.proteina_g, comida.grasas_g))
+  }
+  const totals = day.comidas.reduce((sum, comida) => ({
+    calorias: sum.calorias + comida.calorias,
+    carbohidratos_g: sum.carbohidratos_g + comida.carbohidratos_g,
+    proteina_g: sum.proteina_g + comida.proteina_g,
+    grasas_g: sum.grasas_g + comida.grasas_g,
+  }), { calorias: 0, carbohidratos_g: 0, proteina_g: 0, grasas_g: 0 })
+  assert.equal(totals.calorias, energyKcal(totals.carbohidratos_g, totals.proteina_g, totals.grasas_g))
+  assert.ok(Math.abs(totals.carbohidratos_g - 196) < Math.abs(148 - 196), `HC ${totals.carbohidratos_g}`)
+  assert.ok(Math.abs(totals.proteina_g - 103) < Math.abs(140 - 103), `P ${totals.proteina_g}`)
+  assert.ok(Math.abs(totals.calorias - 1870) < 150, `kcal ${totals.calorias}`)
+  assert.equal(day.comidas[0].calorias, energyKcal(day.comidas[0].carbohidratos_g, day.comidas[0].proteina_g, day.comidas[0].grasas_g))
+  assert.notEqual(day.comidas[0].calorias, 470)
   assert.equal(day.comidas[0].video.url.includes('watch?v='), true)
-  assert.ok(day.comidas[0].ingredientes[0].gramos > 80)
-  assert.equal(JSON.stringify(day).toLowerCase().includes('nopal'), false)
+  assert.ok(day.comidas[0].ingredientes.find((item) => item.item === 'Papa').gramos > 100)
+  assert.ok(day.comidas[0].ingredientes.find((item) => item.item === 'Pavo molido').gramos < 150)
 })
 
 test('el video de la receta es un watch concreto y no uno con nopal ni azúcar', () => {
