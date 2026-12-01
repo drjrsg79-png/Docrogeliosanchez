@@ -25,6 +25,7 @@ const FOODS = [
   { id: 'avena', keys: ['avena'], hc: 12, prot: 2.5, fat: 1.5, role: 'carb', min: 80, max: 180, step: 20 },
   { id: 'papa', keys: ['papa'], hc: 17, prot: 2, fat: 0.1, role: 'carb', min: 50, max: 150, step: 25 },
   { id: 'frijol', keys: ['frijol', 'lenteja', 'garbanzo'], hc: 20, prot: 8, fat: 0.5, role: 'carb', min: 40, max: 100, step: 20 },
+  { id: 'leguminosa-seca', keys: ['lenteja cruda', 'frijol crudo', 'garbanzo crudo', 'lenteja seca'], hc: 60, prot: 24, fat: 1, role: 'carb', min: 20, max: 50, step: 10 },
   { id: 'elote', keys: ['elote'], hc: 19, prot: 3, fat: 1.2, role: 'carb', min: 40, max: 150, step: 20 },
   { id: 'pozole', keys: ['pozolero', 'pozole', 'maiz'], hc: 18, prot: 3, fat: 1, role: 'carb', min: 50, max: 160, step: 20 },
   { id: 'mole', keys: ['mole'], hc: 12, prot: 4, fat: 10, role: 'carb', min: 30, max: 80, step: 10 },
@@ -110,6 +111,7 @@ function mealFromIngredients(ingredients) {
     grasas_g: fat,
     calorias: 4 * hc + 4 * prot + 9 * fat,
     porcion: detailed.map((item) => `${item.item}: ${item.gramos} g`).join('; '),
+    equivalentes: '',
   }
 }
 
