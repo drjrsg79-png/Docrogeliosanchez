@@ -6,7 +6,7 @@
 
 const FOODS = [
   { id: 'aceite', keys: ['aceite'], hc: 0, prot: 0, fat: 100, role: 'fat', min: 0, max: 15, step: 5 },
-  { id: 'aguacate', keys: ['aguacate'], hc: 2, prot: 2, fat: 15, role: 'fat', min: 10, max: 40, step: 10 },
+  { id: 'aguacate', keys: ['aguacate'], hc: 2, prot: 2, fat: 15, role: 'fat', min: 10, max: 60, step: 10 },
   { id: 'nuez', keys: ['nuez', 'almendra', 'cacahuate'], hc: 16, prot: 20, fat: 50, role: 'fat', min: 5, max: 25, step: 5 },
   { id: 'queso', keys: ['queso', 'panela', 'requeson'], hc: 3, prot: 18, fat: 8, role: 'dairy', min: 20, max: 40, step: 10 },
   { id: 'yogur', keys: ['yogur', 'yogurt'], hc: 5, prot: 4, fat: 2, role: 'dairy', min: 100, max: 180, step: 20 },
@@ -20,12 +20,12 @@ const FOODS = [
   { id: 'res', keys: ['res', 'bistec'], hc: 0, prot: 28, fat: 6, role: 'prot', min: 50, max: 120, step: 10 },
   { id: 'cerdo', keys: ['cerdo', 'puerco', 'lomo'], hc: 0, prot: 27, fat: 6, role: 'prot', min: 50, max: 120, step: 10 },
   { id: 'pescado', keys: ['pescado', 'filete'], hc: 0, prot: 20, fat: 2, role: 'prot', min: 80, max: 150, step: 20 },
-  { id: 'tortilla', keys: ['tortilla', 'tostada'], hc: 48, prot: 6, fat: 3, role: 'carb', min: 30, max: 90, step: 15 },
+  { id: 'tortilla', keys: ['tortilla', 'tostada'], hc: 48, prot: 6, fat: 3, role: 'carb', min: 30, max: 120, step: 15 },
   { id: 'arroz', keys: ['arroz'], hc: 28, prot: 2.5, fat: 0.3, role: 'carb', min: 40, max: 120, step: 20 },
   { id: 'avena', keys: ['avena'], hc: 12, prot: 2.5, fat: 1.5, role: 'carb', min: 80, max: 180, step: 20 },
   { id: 'papa', keys: ['papa'], hc: 17, prot: 2, fat: 0.1, role: 'carb', min: 50, max: 150, step: 25 },
   { id: 'frijol', keys: ['frijol', 'lenteja', 'garbanzo'], hc: 20, prot: 8, fat: 0.5, role: 'carb', min: 40, max: 100, step: 20 },
-  { id: 'elote', keys: ['elote'], hc: 19, prot: 3, fat: 1.2, role: 'carb', min: 40, max: 100, step: 20 },
+  { id: 'elote', keys: ['elote'], hc: 19, prot: 3, fat: 1.2, role: 'carb', min: 40, max: 150, step: 20 },
   { id: 'pozole', keys: ['pozolero', 'pozole', 'maiz'], hc: 18, prot: 3, fat: 1, role: 'carb', min: 50, max: 160, step: 20 },
   { id: 'mole', keys: ['mole'], hc: 12, prot: 4, fat: 10, role: 'carb', min: 30, max: 80, step: 10 },
   { id: 'gelatina', keys: ['gelatina'], hc: 2, prot: 2, fat: 0, role: 'veg', min: 50, max: 120, step: 10 },
@@ -114,12 +114,11 @@ function mealFromIngredients(ingredients) {
 }
 
 function prepareIngredient(ingredient) {
+  const food = matchFood(ingredient.item || '')
   const grams = Number(ingredient.gramos)
-  return {
-    ...ingredient,
-    gramos: Number.isFinite(grams) && grams > 0 ? Math.round(grams) : 0,
-    food: matchFood(`${ingredient.item || ''} ${ingredient.seccion || ''}`),
-  }
+  const written = Number.isFinite(grams) && grams > 0 ? Math.round(grams) : 0
+  const gramos = written || (food.id === 'otro' ? 0 : food.min)
+  return { ...ingredient, gramos, food }
 }
 
 function dayTotals(meals) {
