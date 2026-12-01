@@ -19,7 +19,7 @@ const PROTEINS = {
   frijol: ['frijol', 'frijoles'],
 }
 
-const SWEET = /\b(azucar|cajeta|lechera|nutella|chocolate|postre|mermelada|condensada|betun|pastel|brownie|churro|dona|donut|frosting|miel)\b/i
+const SWEET = /\b(azucar|cajeta|lechera|nutella|chocolate|postre|mermelada|condensada|betun|pastel|brownie|churro|dona|donut|frosting|miel|cheesecake|pay|flan|galleta|helado|nieve|crumble|tarta)\b/i
 
 export function dishTokens(value) {
   return stripAccents(value)
@@ -44,7 +44,15 @@ export function isConcreteWatchUrl(url) {
 }
 
 function hasWord(text, word) {
-  return new RegExp(`\\b${word}\\b`, 'i').test(stripAccents(text))
+  return new RegExp(`\\b${word}s?\\b`, 'i').test(stripAccents(text))
+}
+
+const DIFFERENT_DISH = ['agua', 'te', 'jugo', 'licuado', 'atole', 'smoothie', 'pasta', 'avena', 'empanada', 'empanadilla', 'hotcake', 'hotcakes']
+
+function sameDishKind(dish, title) {
+  const dishText = stripAccents(dish)
+  const titleText = stripAccents(title)
+  return DIFFERENT_DISH.every((word) => !hasWord(titleText, word) || hasWord(dishText, word))
 }
 
 function proteinOk(dish, title) {
@@ -84,7 +92,7 @@ export function titleScore(dish, title) {
   if (!hits.length) return 0
   const lead = wanted[0]
   if (wanted.length >= 2 && !hits.includes(lead) && hits.length < 2) return 0
-  if (!proteinOk(dish, title)) return 0
+  if (!proteinOk(dish, title) || !sameDishKind(dish, title)) return 0
   return hits.length / wanted.length + (hits.includes(lead) ? 0.35 : 0)
 }
 

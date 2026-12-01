@@ -414,4 +414,9 @@ test('el video de la receta es un watch concreto y no uno con nopal ni azúcar',
     },
   ], context)
   assert.equal(conNopal.length, 0)
+  const otraPreparacion = rankRecipeVideos([
+    { id: 'vo8FHtClJrY', title: 'Agua de jicama con limón', channel: 'Rosy', seconds: 180, description: 'agua fresca' },
+    { id: 'mheBc1GQ7yM', title: 'Té de manzana y canela', channel: 'Dietas', seconds: 200, description: 'té' },
+  ], { platillo: 'Jícama con limón', exclusions: ['nopales'], diabetes: true })
+  assert.equal(otraPreparacion.length, 0)
 })
