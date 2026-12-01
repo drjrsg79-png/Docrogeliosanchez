@@ -726,6 +726,14 @@ a {
   margin: 0.15rem 0 0.25rem;
 }
 
+.diet-video {
+  margin-top: 0.55rem;
+}
+
+.diet-video-meta {
+  margin-top: 0.3rem;
+}
+
 .diet-shop-group {
   margin-top: 0.85rem;
 }
@@ -743,6 +751,60 @@ a {
   margin: 0;
   padding-left: 1.1rem;
   font-size: 0.875rem;
+}
+
+.diet-submit {
+  white-space: normal;
+  min-height: 3rem;
+  line-height: 1.3;
+}
+
+.diet-restart {
+  display: block;
+  margin: 0.75rem auto 0;
+}
+
+.diet-progress-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.diet-progress-list li {
+  font-size: 0.875rem;
+  padding: 0.2rem 0;
+}
+
+.diet-shop-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.85rem 0 0.25rem;
+}
+
+.diet-shop-item {
+  margin: 0.15rem 0 0.65rem;
+}
+
+.diet-shop-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.3rem;
+}
+
+.diet-shop-links a,
+.diet-shop-homes a {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+  border-radius: 999px;
+  padding: 0.28rem 0.6rem;
+}
+
+.diet-shop-homes {
+  margin-top: 0.75rem;
 }
 
 .diet-rec {

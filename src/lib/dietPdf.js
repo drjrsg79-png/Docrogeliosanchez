@@ -238,7 +238,7 @@ function drawDayPages(doc, plan) {
     for (const comida of [...(dia.comidas || [])].sort((a, b) => MEAL_ORDER.indexOf(a.tipo) - MEAL_ORDER.indexOf(b.tipo))) {
       const ingLines = (comida.ingredientes || []).map((ing) => {
         const grams = ing.gramos ? `${ing.gramos} g` : ''
-        const medida = ing.medida || ''
+        const medida = ing.medida && !/^\d+\s*g$/i.test(String(ing.medida).trim()) ? ing.medida : ''
         const qty = [medida, grams].filter(Boolean).join(' · ')
         return qty ? `${ing.item} (${qty})` : ing.item
       })
@@ -246,9 +246,12 @@ function drawDayPages(doc, plan) {
       if (comida.porcion) block.push(`Porción: ${comida.porcion}`)
       if (ingLines.length) block.push(`Ingredientes: ${ingLines.join('; ')}.`)
       if (comida.equivalentes) block.push(`Equivalencia: ${comida.equivalentes}`)
-      if (comida.tip) block.push(`Preparación: ${comida.tip}`)
+      if (comida.video?.url && comida.video?.titulo) {
+        block.push(`Video: ${comida.video.titulo}${comida.video.canal ? ` · ${comida.video.canal}` : ''}`)
+      }
       const wrapped = block.flatMap((t) => doc.splitTextToSize(t, CONTENT_W - 8))
-      const h = 16 + wrapped.length * 4.1
+      const videoExtra = comida.video?.url ? 8 : 0
+      const h = 16 + wrapped.length * 4.1 + videoExtra
       y = nextPage(doc, y, h + 2)
 
       doc.setFillColor(...CREAM)
@@ -276,6 +279,13 @@ function drawDayPages(doc, plan) {
         doc.text(wrapped, M + 2, y)
         y += wrapped.length * 4.1
       }
+      if (comida.video?.url) {
+        y += 1
+        setFont(doc, 'bold', 9)
+        doc.setTextColor(...TEAL)
+        doc.textWithLink('Ver video de la receta', M + 2, y, { url: comida.video.url })
+        y += 4
+      }
       y += 5
     }
   }
@@ -293,8 +303,16 @@ function drawShopping(doc, plan) {
   y += 6
   setFont(doc, 'normal', 8)
   doc.setTextColor(...MUTED)
-  doc.text('Agrupada por sección del mercado. Las cantidades son una guía para los siete días.', M, y)
-  y += 8
+  const days = plan.dias?.length || 0
+  const note = days >= 7
+    ? 'Agrupada por sección del mercado. Las cantidades son una guía para los siete días.'
+    : `Agrupada por sección del mercado. Cantidades según los ${days} días que se armaron.`
+  const noteLines = doc.splitTextToSize(note, CONTENT_W)
+  doc.text(noteLines, M, y)
+  y += noteLines.length * 4 + 1
+  const stores = doc.splitTextToSize('En la app puede buscar cada producto en Walmart, Chedraui o Rappi. El carrito no se llena solo.', CONTENT_W)
+  doc.text(stores, M, y)
+  y += stores.length * 4 + 3
 
   for (const group of groups) {
     y = nextPage(doc, y, 16)
