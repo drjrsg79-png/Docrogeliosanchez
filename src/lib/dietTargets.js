@@ -207,6 +207,119 @@ export function hasMealSet(comidas) {
   return MEAL_ORDER.every((t) => types.has(t))
 }
 
+export const MEAL_KCAL_SHARE = {
+  desayuno: 0.25,
+  colacion_manana: 0.10,
+  comida: 0.30,
+  colacion_tarde: 0.10,
+  cena: 0.25,
+}
+
+const SNACKS = new Set(['colacion_manana', 'colacion_tarde'])
+
+export function mealCalorieTargets(dayKcal) {
+  const goal = num(dayKcal)
+  const out = {}
+  let used = 0
+  MEAL_ORDER.forEach((tipo, index) => {
+    if (index === MEAL_ORDER.length - 1) {
+      out[tipo] = Math.max(0, goal - used)
+      return
+    }
+    const share = Math.round((goal * MEAL_KCAL_SHARE[tipo]) / 10) * 10
+    out[tipo] = share
+    used += share
+  })
+  return out
+}
+
+function formatKitchen(n) {
+  if (!Number.isFinite(n) || n <= 0) return '0'
+  if (n >= 20) return String(Math.round(n / 5) * 5)
+  if (n >= 3) {
+    const half = Math.round(n * 2) / 2
+    return Number.isInteger(half) ? String(half) : String(half).replace('.', ',')
+  }
+  const quarters = Math.round(n * 4) / 4
+  const fractions = {
+    0.25: '1/4',
+    0.5: '1/2',
+    0.75: '3/4',
+    1: '1',
+    1.25: '1 1/4',
+    1.5: '1 1/2',
+    1.75: '1 3/4',
+    2: '2',
+    2.25: '2 1/4',
+    2.5: '2 1/2',
+    2.75: '2 3/4',
+  }
+  if (fractions[quarters]) return fractions[quarters]
+  return String(Math.max(1, Math.round(n)))
+}
+
+function scaleAmounts(text, factor) {
+  if (!text || !Number.isFinite(factor) || Math.abs(factor - 1) < 0.04) return text
+  return String(text).replace(/(\d+)\s*\/\s*(\d+)|(\d+(?:[.,]\d+)?)/g, (full, nume, deno, decimal) => {
+    const value = nume ? Number(nume) / Number(deno) : Number(String(decimal).replace(',', '.'))
+    if (!Number.isFinite(value) || value <= 0 || value > 4000) return full
+    return formatKitchen(value * factor)
+  })
+}
+
+function scaleMeal(meal, factor) {
+  if (!Number.isFinite(factor) || Math.abs(factor - 1) < 0.04) return meal
+  const ingredientes = (meal.ingredientes || []).map((ing) => {
+    const grams = Number(ing.gramos)
+    return {
+      ...ing,
+      gramos: Number.isFinite(grams) && grams > 0 ? Math.max(5, Math.round((grams * factor) / 5) * 5) : ing.gramos,
+      medida: scaleAmounts(ing.medida, factor),
+    }
+  })
+  return {
+    ...meal,
+    porcion: scaleAmounts(meal.porcion, factor),
+    calorias: Math.max(0, Math.round(num(meal.calorias) * factor)),
+    carbohidratos_g: Math.max(0, Math.round(num(meal.carbohidratos_g) * factor)),
+    proteina_g: Math.max(0, Math.round(num(meal.proteina_g) * factor)),
+    grasas_g: Math.max(0, Math.round(num(meal.grasas_g) * factor)),
+    ingredientes,
+  }
+}
+
+export function fitDayToTarget(day, targets) {
+  const goal = num(targets?.calorias_diarias)
+  if (!goal || !hasMealSet(day?.comidas)) return day
+  const current = sumMacros(day.comidas).calorias
+  if (current < 200 || Math.abs(current - goal) / goal <= 0.05) {
+    return { ...day, totales: sumMacros(day.comidas) }
+  }
+  const wanted = mealCalorieTargets(goal)
+  let meals = day.comidas.map((meal) => {
+    const actual = num(meal.calorias)
+    const target = wanted[meal.tipo]
+    if (actual < 20 || !target) return meal
+    const cap = SNACKS.has(meal.tipo) ? 1.8 : 2.2
+    const factor = Math.min(cap, Math.max(0.55, target / actual))
+    return scaleMeal(meal, factor)
+  })
+  const after = sumMacros(meals).calorias
+  const gap = goal - after
+  if (Math.abs(gap) > goal * 0.03 && after > 0) {
+    const mains = meals.filter((meal) => !SNACKS.has(meal.tipo) && num(meal.calorias) > 0)
+    const mainSum = mains.reduce((sum, meal) => sum + num(meal.calorias), 0) || 1
+    meals = meals.map((meal) => {
+      if (SNACKS.has(meal.tipo) || num(meal.calorias) <= 0) return meal
+      const extra = gap * (num(meal.calorias) / mainSum)
+      const factor = (num(meal.calorias) + extra) / num(meal.calorias)
+      if (factor < 0.75 || factor > 1.4) return meal
+      return scaleMeal(meal, factor)
+    })
+  }
+  return { ...day, comidas: meals, totales: sumMacros(meals) }
+}
+
 function sectionOf(raw) {
   const s = stripAccents(raw?.seccion || '')
   const item = stripAccents(raw?.item || '')

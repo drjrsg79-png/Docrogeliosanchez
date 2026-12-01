@@ -496,6 +496,7 @@ export default function DietPlan() {
             {shown.dias?.length > 0 && (
               <div className="card diet-week-card">
                 <div className="section-label">Menú de la semana</div>
+                <p className="card-meta">Cada día se acerca a {shown.calorias_diarias} kcal.</p>
                 <div className="diet-week-scroll">
                   <table className="diet-week-table">
                     <thead>

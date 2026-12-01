@@ -1,4 +1,5 @@
 import { rateLimitAndSize } from './_shared/guard.mjs'
+import { mealCalorieTargets } from '../../src/lib/dietTargets.js'
 import {
   exclusionInstruction,
   exclusionsRemain,
@@ -139,16 +140,21 @@ export default async function handler(request) {
     if (budget === 'accesible') condiciones.push('Ingredientes de mercado, de temporada, accesibles.')
     if (budget === 'moderado') condiciones.push('Ingredientes de supermercado mexicano, sin lujos.')
 
+    const porTiempo = mealCalorieTargets(kcal)
     const tiposList = seg.tipos.join(', ')
+    const bloque = seg.tipos.map((tipo) => `${tipo}: cerca de ${porTiempo[tipo]} kcal`).join('; ')
+    const sumaBloque = seg.tipos.reduce((sum, tipo) => sum + (porTiempo[tipo] || 0), 0)
     const systemPrompt = `Eres un médico internista y nutriólogo clínico que elabora parte del menú de un día para el consultorio del Dr. José Rogelio Sánchez García, en México. No menciones inteligencia artificial ni que eres un modelo. Responde ÚNICAMENTE un JSON compacto, sin markdown.
 
 Día: "${day}". Bloque: ${seg.label}. Tema: ${theme || 'comida casera mexicana'}.
 Objetivo: ${goal || 'alimentación saludable'}. Peso: ${currentWeight || 's/d'} kg. Estatura: ${heightCm || 's/d'} cm.
-Meta del DÍA COMPLETO (5 tiempos): ${kcal} kcal, ${hc} g HC, ${prot} g prot, ${fat} g grasa. Este bloque debe llevar una parte proporcional de esa meta.
+Meta del DÍA COMPLETO (5 tiempos): ${kcal} kcal, ${hc} g HC, ${prot} g prot, ${fat} g grasa.
+Calorías que este bloque SÍ debe alcanzar, sin quedarse corto: ${bloque}. Suma del bloque: cerca de ${sumaBloque} kcal.
+Si un tiempo queda por debajo, aumenta la porción de tortilla, arroz, avena, frijol, pollo, huevo, queso panela o aceite. No uses azúcar, miel, jugo ni refresco para completar las calorías.
 ${condiciones.join('\n')}
 ${yaUsados}
 
-Reglas: exactamente ${seg.count} tiempos, en este orden: ${tiposList}. Platillos mexicanos caseros, distintos a los ya usados. Porción en medida casera Y gramos. Máximo 5 ingredientes por comida. "seccion" una de: Frutas; Verduras y hortalizas; Proteínas; Lácteos; Cereales y tubérculos; Leguminosas; Grasas y oleaginosas; Abarrotes y otros. No pongas precios ni marcas. Sé muy breve.
+Reglas: exactamente ${seg.count} tiempos, en este orden: ${tiposList}. Platillos mexicanos caseros, distintos a los ya usados. Porción en medida casera Y gramos, del tamaño que cumpla las kcal. Máximo 5 ingredientes por comida. "seccion" una de: Frutas; Verduras y hortalizas; Proteínas; Lácteos; Cereales y tubérculos; Leguminosas; Grasas y oleaginosas; Abarrotes y otros. No pongas precios ni marcas. Sé breve en el texto, pero cumple las calorías.
 
 Forma: {"c":[{"t":"desayuno","p":"nombre","po":"medidas y g","i":[["item","1 taza",150,"Verduras y hortalizas"]],"k":0,"h":0,"pr":0,"g":0,"e":"equivalencia breve"}]}`
 

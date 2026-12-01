@@ -1,5 +1,5 @@
 import { parseExclusions, sanitizeMeals } from './foodExclusions.js'
-import { DIAS, buildRecommendations, buildShoppingList, hasMealSet, sumMacros } from './dietTargets.js'
+import { DIAS, buildRecommendations, buildShoppingList, fitDayToTarget, hasMealSet, sumMacros } from './dietTargets.js'
 
 function norm(value) {
   return String(value || '')
@@ -48,9 +48,13 @@ function cleanDays(dias, terms) {
   })
 }
 
+function withTargets(dias, targets) {
+  return (dias || []).map((day) => fitDayToTarget(day, targets))
+}
+
 export function assemblePlan({ targets, dias, profile, goal }) {
   const exclusiones = parseExclusions(profile?.allergies, profile?.food_preferences)
-  const diasListos = cleanDays(dias, exclusiones)
+  const diasListos = withTargets(cleanDays(dias, exclusiones), targets)
   const listos = diasListos.filter((day) => hasMealSet(day.comidas)).length
   return {
     ...targets,
@@ -73,7 +77,7 @@ export function presentPlan(plan, profile) {
     seen.add(key)
     terms.push(key)
   }
-  const dias = cleanDays(plan.dias, terms)
+  const dias = withTargets(cleanDays(plan.dias, terms), plan)
   const listos = dias.filter((day) => hasMealSet(day.comidas)).length
   return {
     ...plan,

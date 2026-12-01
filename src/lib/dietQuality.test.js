@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildShoppingList } from './dietTargets.js'
+import { buildShoppingList, calcDietTargets, fitDayToTarget } from './dietTargets.js'
 import {
   exclusionInstruction,
   exclusionsRemain,
@@ -370,6 +370,48 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('un día corto se acerca a la meta sin inventar un platillo nuevo', () => {
+  const profile = {
+    current_weight: 92,
+    height_cm: 177,
+    weight_goal_kg: 88,
+    diabetes_type: 'prediabetes',
+    food_preferences: 'Sin nopales',
+    allergies: 'No',
+  }
+  const targets = calcDietTargets(profile, 'Bajar de peso y marcar músculos')
+  assert.equal(targets.calorias_diarias, 1870)
+  assert.equal(targets.carbohidratos_g, 196)
+  assert.equal(targets.proteina_g, 103)
+  const meal = (tipo, kcal, grams) => ({
+    tipo,
+    platillo: tipo === 'desayuno' ? 'Tinga de pollo con calabacita' : `Platillo ${tipo}`,
+    porcion: '1 taza y 100 g',
+    calorias: kcal,
+    carbohidratos_g: Math.round(kcal * 0.42 / 4),
+    proteina_g: Math.round(kcal * 0.22 / 4),
+    grasas_g: Math.round(kcal * 0.36 / 9),
+    ingredientes: [{ item: 'Calabacita', medida: '1 taza', gramos: grams, seccion: 'Verduras y hortalizas' }],
+    video: { url: 'https://www.youtube.com/watch?v=MApjmL_6xlA', titulo: 'Tinga', canal: 'Rashel' },
+  })
+  const day = fitDayToTarget({
+    dia: 'Lunes',
+    comidas: [
+      meal('desayuno', 280, 80),
+      meal('colacion_manana', 80, 40),
+      meal('comida', 400, 100),
+      meal('colacion_tarde', 80, 40),
+      meal('cena', 260, 70),
+    ],
+  }, targets)
+  const total = day.comidas.reduce((sum, item) => sum + item.calorias, 0)
+  assert.ok(Math.abs(total - 1870) <= 1870 * 0.08, `total ${total}`)
+  assert.ok(total > 1600)
+  assert.equal(day.comidas[0].video.url.includes('watch?v='), true)
+  assert.ok(day.comidas[0].ingredientes[0].gramos > 80)
+  assert.equal(JSON.stringify(day).toLowerCase().includes('nopal'), false)
 })
 
 test('el video de la receta es un watch concreto y no uno con nopal ni azúcar', () => {
