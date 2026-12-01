@@ -1,4 +1,5 @@
 import { textHasTerm } from './foodExclusions.js'
+import { composeDay } from './foodComposition.js'
 
 export const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 
@@ -235,106 +236,10 @@ export function mealCalorieTargets(dayKcal) {
   return out
 }
 
-function formatKitchen(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0'
-  if (n >= 20) return String(Math.round(n / 5) * 5)
-  if (n >= 3) {
-    const half = Math.round(n * 2) / 2
-    return Number.isInteger(half) ? String(half) : String(half).replace('.', ',')
-  }
-  const quarters = Math.round(n * 4) / 4
-  const fractions = {
-    0.25: '1/4',
-    0.5: '1/2',
-    0.75: '3/4',
-    1: '1',
-    1.25: '1 1/4',
-    1.5: '1 1/2',
-    1.75: '1 3/4',
-    2: '2',
-    2.25: '2 1/4',
-    2.5: '2 1/2',
-    2.75: '2 3/4',
-  }
-  if (fractions[quarters]) return fractions[quarters]
-  return String(Math.max(1, Math.round(n)))
-}
-
-function scaleAmounts(text, factor) {
-  if (!text || !Number.isFinite(factor) || Math.abs(factor - 1) < 0.04) return text
-  return String(text).replace(/(\d+)\s*\/\s*(\d+)|(\d+(?:[.,]\d+)?)/g, (full, nume, deno, decimal) => {
-    const value = nume ? Number(nume) / Number(deno) : Number(String(decimal).replace(',', '.'))
-    if (!Number.isFinite(value) || value <= 0 || value > 4000) return full
-    return formatKitchen(value * factor)
-  })
-}
-
-function clampFactor(actual, target) {
-  if (actual < 8 || target < 8) return 1
-  return Math.min(1.45, Math.max(0.7, target / actual))
-}
-
-function groupFactor(ingredient, factors) {
-  const section = stripAccents(`${ingredient?.seccion || ''} ${ingredient?.item || ''}`)
-  if (/aceite|aguacate|nuez|almendra|cacahuate|semilla|grasa|oleag/.test(section)) return factors.fat
-  if (/pollo|pavo|res|cerdo|pescado|atun|huevo|carne|pechuga|bistec|filete|camar|prote/.test(section)) return factors.prot
-  if (/leche|yogur|queso|lact/.test(section)) return (factors.prot + factors.fat) / 2
-  if (/frijol|lenteja|garbanzo|legum/.test(section)) return (factors.carb + factors.prot) / 2
-  if (/tortilla|arroz|avena|papa|pan|elote|maiz|fruta|verdura|jitomate|calabaza|chayote/.test(section)) return factors.carb
-  return 1
-}
-
-function describeIngredient(ingredient) {
-  const grams = ingredient.gramos ? `${ingredient.gramos} g` : ''
-  const medida = String(ingredient.medida || '').trim()
-  if (!medida) return grams ? `${ingredient.item} (${grams})` : ingredient.item
-  if (/^\d+\s*g$/i.test(medida)) return `${ingredient.item} (${grams || medida})`
-  return `${ingredient.item} (${[medida, grams].filter(Boolean).join(', ')})`
-}
-
-function reconcileMeal(meal, factors) {
-  const ingredientes = (meal.ingredientes || []).map((ingredient) => {
-    const factor = factors ? groupFactor(ingredient, factors) : 1
-    const grams = Number(ingredient.gramos)
-    return {
-      ...ingredient,
-      gramos: Number.isFinite(grams) && grams > 0 ? Math.max(5, Math.round((grams * factor) / 5) * 5) : ingredient.gramos,
-      medida: scaleAmounts(ingredient.medida, factor),
-    }
-  })
-  const hc = Math.max(0, Math.round(num(meal.carbohidratos_g) * (factors?.carb || 1)))
-  const prot = Math.max(0, Math.round(num(meal.proteina_g) * (factors?.prot || 1)))
-  const fat = Math.max(0, Math.round(num(meal.grasas_g) * (factors?.fat || 1)))
-  return {
-    ...meal,
-    carbohidratos_g: hc,
-    proteina_g: prot,
-    grasas_g: fat,
-    calorias: energyKcal(hc, prot, fat),
-    ingredientes,
-    porcion: ingredientes.length ? ingredientes.map(describeIngredient).join('; ') : meal.porcion,
-  }
-}
-
 export function reconcileDay(day, targets) {
-  if (!day?.comidas?.length) return day
-  const quoted = {
-    ...day,
-    comidas: day.comidas.map((meal) => reconcileMeal(meal, null)),
-  }
-  const goal = num(targets?.calorias_diarias)
-  if (!goal || !hasMealSet(quoted.comidas)) {
-    return { ...quoted, totales: sumMacros(quoted.comidas) }
-  }
-  const totals = sumMacros(quoted.comidas)
-  const factors = {
-    carb: clampFactor(totals.carbohidratos_g, targets.carbohidratos_g),
-    prot: clampFactor(totals.proteina_g, targets.proteina_g),
-    fat: clampFactor(totals.grasas_g, targets.grasas_g),
-  }
-  const close = [factors.carb, factors.prot, factors.fat].every((factor) => Math.abs(factor - 1) <= 0.08)
-  const comidas = close ? quoted.comidas : quoted.comidas.map((meal) => reconcileMeal(meal, factors))
-  return { ...day, comidas, totales: sumMacros(comidas) }
+  const composed = composeDay(day, targets)
+  if (!composed?.comidas) return day
+  return { ...composed, totales: sumMacros(composed.comidas) }
 }
 
 function sectionOf(raw) {

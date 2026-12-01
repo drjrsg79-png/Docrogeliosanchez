@@ -238,7 +238,7 @@ function drawDayPages(doc, plan) {
     for (const comida of [...(dia.comidas || [])].sort((a, b) => MEAL_ORDER.indexOf(a.tipo) - MEAL_ORDER.indexOf(b.tipo))) {
       const ingLines = (comida.ingredientes || []).map((ing) => {
         const grams = ing.gramos ? `${ing.gramos} g` : ''
-        const medida = ing.medida || ''
+        const medida = ing.medida && !/^\d+\s*g$/i.test(String(ing.medida).trim()) ? ing.medida : ''
         const qty = [medida, grams].filter(Boolean).join(' · ')
         return qty ? `${ing.item} (${qty})` : ing.item
       })

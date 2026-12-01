@@ -372,62 +372,36 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
   }
 })
 
-test('las kcal de cada tiempo salen de sus macros y el día se acerca a la meta', () => {
-  const targets = calcDietTargets({
-    current_weight: 92,
-    height_cm: 177,
-    weight_goal_kg: 88,
-    diabetes_type: 'prediabetes',
-  }, 'Bajar de peso y marcar músculos')
-  assert.equal(targets.calorias_diarias, 1870)
-  const meal = (tipo, hc, prot, fat, foods) => ({
-    tipo,
-    platillo: tipo === 'desayuno' ? 'Picadillo de pavo con papa' : `Platillo ${tipo}`,
-    porcion: 'porción del modelo',
-    calorias: 470,
-    carbohidratos_g: hc,
-    proteina_g: prot,
-    grasas_g: fat,
-    ingredientes: foods,
-    video: { url: 'https://www.youtube.com/watch?v=MApjmL_6xlA', titulo: 'Picadillo', canal: 'Elideth' },
-  })
-  const day = reconcileDay({
+test('el aceite de 5 g aporta 5 g de grasa y las kcal salen de los gramos', () => {
+  const breakfast = reconcileDay({
     dia: 'Lunes',
-    comidas: [
-      meal('desayuno', 30, 40, 18, [
-        { item: 'Pavo molido', medida: '150 g', gramos: 150, seccion: 'Proteínas' },
-        { item: 'Papa', medida: '100 g', gramos: 100, seccion: 'Cereales y tubérculos' },
-      ]),
-      meal('colacion_manana', 12, 18, 8, [{ item: 'Manzana', medida: '1 pieza', gramos: 150, seccion: 'Frutas' }]),
-      meal('comida', 50, 36, 20, [
-        { item: 'Pechuga de pollo', medida: '150 g', gramos: 150, seccion: 'Proteínas' },
-        { item: 'Arroz', medida: '1/2 taza', gramos: 80, seccion: 'Cereales y tubérculos' },
-      ]),
-      meal('colacion_tarde', 16, 12, 8, [{ item: 'Yogur natural', medida: '3/4 taza', gramos: 180, seccion: 'Lácteos' }]),
-      meal('cena', 40, 28, 17, [
-        { item: 'Tortilla de maíz', medida: '2 piezas', gramos: 60, seccion: 'Cereales y tubérculos' },
-        { item: 'Pollo deshebrado', medida: '100 g', gramos: 100, seccion: 'Proteínas' },
-      ]),
-    ],
-  }, targets)
-  for (const comida of day.comidas) {
-    assert.equal(comida.calorias, energyKcal(comida.carbohidratos_g, comida.proteina_g, comida.grasas_g))
-  }
-  const totals = day.comidas.reduce((sum, comida) => ({
-    calorias: sum.calorias + comida.calorias,
-    carbohidratos_g: sum.carbohidratos_g + comida.carbohidratos_g,
-    proteina_g: sum.proteina_g + comida.proteina_g,
-    grasas_g: sum.grasas_g + comida.grasas_g,
-  }), { calorias: 0, carbohidratos_g: 0, proteina_g: 0, grasas_g: 0 })
-  assert.equal(totals.calorias, energyKcal(totals.carbohidratos_g, totals.proteina_g, totals.grasas_g))
-  assert.ok(Math.abs(totals.carbohidratos_g - 196) < Math.abs(148 - 196), `HC ${totals.carbohidratos_g}`)
-  assert.ok(Math.abs(totals.proteina_g - 103) < Math.abs(140 - 103), `P ${totals.proteina_g}`)
-  assert.ok(Math.abs(totals.calorias - 1870) < 150, `kcal ${totals.calorias}`)
-  assert.equal(day.comidas[0].calorias, energyKcal(day.comidas[0].carbohidratos_g, day.comidas[0].proteina_g, day.comidas[0].grasas_g))
-  assert.notEqual(day.comidas[0].calorias, 470)
-  assert.equal(day.comidas[0].video.url.includes('watch?v='), true)
-  assert.ok(day.comidas[0].ingredientes.find((item) => item.item === 'Papa').gramos > 100)
-  assert.ok(day.comidas[0].ingredientes.find((item) => item.item === 'Pavo molido').gramos < 150)
+    comidas: [{
+      tipo: 'desayuno',
+      platillo: 'Pollo deshebrado con rajas de poblano en salsa de jitomate',
+      calorias: 471,
+      carbohidratos_g: 49,
+      proteina_g: 26,
+      grasas_g: 19,
+      porcion: 'porción inventada',
+      ingredientes: [
+        { item: 'pechuga de pollo cocida deshebrada', gramos: 80, seccion: 'Proteínas' },
+        { item: 'chile poblano en rajas', gramos: 60, seccion: 'Verduras y hortalizas' },
+        { item: 'jitomate y cebolla guisados', gramos: 70, seccion: 'Verduras y hortalizas' },
+        { item: 'tortilla de maíz', gramos: 60, seccion: 'Cereales y tubérculos' },
+        { item: 'aceite de maíz', gramos: 5, seccion: 'Grasas y oleaginosas' },
+      ],
+      video: { url: 'https://www.youtube.com/watch?v=HfI6rLjAFSg', titulo: 'Pollo con rajas', canal: 'Hilda' },
+    }],
+  }, null)
+  const comida = breakfast.comidas[0]
+  const aceite = comida.ingredientes.find((item) => item.item.includes('aceite'))
+  assert.equal(aceite.gramos, 5)
+  assert.ok(aceite.aporte.fat <= 5.1, `grasa del aceite ${aceite.aporte.fat}`)
+  assert.ok(comida.grasas_g <= 12, `grasa del plato ${comida.grasas_g}`)
+  assert.ok(comida.calorias < 430, `kcal ${comida.calorias}`)
+  assert.equal(comida.calorias, energyKcal(comida.carbohidratos_g, comida.proteina_g, comida.grasas_g))
+  assert.equal(comida.video.url.includes('watch?v='), true)
+  assert.notEqual(comida.calorias, 471)
 })
 
 test('el video de la receta es un watch concreto y no uno con nopal ni azúcar', () => {
