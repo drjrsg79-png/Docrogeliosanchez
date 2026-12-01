@@ -150,7 +150,7 @@ ${yaUsados}
 
 Reglas: exactamente ${seg.count} tiempos, en este orden: ${tiposList}. Platillos mexicanos caseros, distintos a los ya usados. Porción en medida casera Y gramos. Máximo 5 ingredientes por comida. "seccion" una de: Frutas; Verduras y hortalizas; Proteínas; Lácteos; Cereales y tubérculos; Leguminosas; Grasas y oleaginosas; Abarrotes y otros. No pongas precios ni marcas. Sé muy breve.
 
-Forma: {"c":[{"t":"desayuno","p":"nombre","po":"medidas y g","i":[["item","1 taza",150,"Verduras y hortalizas"]],"k":0,"h":0,"pr":0,"g":0,"e":"equivalencia breve","s":"preparación breve"}]}`
+Forma: {"c":[{"t":"desayuno","p":"nombre","po":"medidas y g","i":[["item","1 taza",150,"Verduras y hortalizas"]],"k":0,"h":0,"pr":0,"g":0,"e":"equivalencia breve"}]}`
 
     const apiKey = readApiKey()
     if (!apiKey) return json({ error: 'No se pudo preparar el menú en este momento. Intenta de nuevo.' }, 500)

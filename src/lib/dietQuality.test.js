@@ -10,7 +10,8 @@ import {
   scrubMeal,
   scrubText,
 } from './foodExclusions.js'
-import { mensajeCorte, motivoAmable, fetchDietSegment } from './dietRequest.js'
+import { isConcreteWatchUrl, rankRecipeVideos, SIN_VIDEO, watchUrl } from './recipeVideo.js'
+import { fetchDietSegment, mensajeCorte, motivoAmable } from './dietRequest.js'
 import { assemblePlan, daysToKeep, dietInputSignature } from './dietWeek.js'
 import { formatShoppingListText, storeLinks, whatsappListUrl } from './shoppingShare.js'
 
@@ -369,4 +370,48 @@ test('la función regenera o limpia y no devuelve nopales', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+test('el video de la receta es un watch concreto y no uno con nopal ni azúcar', () => {
+  const context = {
+    platillo: 'Tinga de pollo con calabacita',
+    exclusions: ['nopales'],
+    diabetes: true,
+  }
+  const ranked = rankRecipeVideos([
+    { id: '5hkWR5K8TBk', title: 'tinga de pollo y nopal', channel: 'Chef', seconds: 194, description: 'con nopales' },
+    { id: 'DD6vtQku9_Q', title: 'CÓMO HACER TINGA DE POLLO', channel: 'Vicky Receta Fácil', seconds: 621, description: 'pollo, jitomate y cebolla' },
+    { id: 'pastelchoc1', title: 'Pastel de chocolate con mucha azúcar', channel: 'Postres', seconds: 480, description: 'azúcar y chocolate' },
+    { id: 'corto000001', title: 'Tinga de pollo en 20 segundos', channel: 'Shorts', seconds: 20, description: 'pollo' },
+    { id: 'noesunid__', title: 'Tinga de pollo', channel: 'X', seconds: 300, description: 'pollo' },
+  ], context)
+  assert.equal(ranked[0].id, 'DD6vtQku9_Q')
+  assert.equal(ranked.some((item) => /nopal/i.test(item.title)), false)
+  assert.equal(isConcreteWatchUrl(watchUrl(ranked[0].id)), true)
+  assert.equal(isConcreteWatchUrl('https://www.youtube.com/results?search_query=tinga'), false)
+  assert.match(SIN_VIDEO, /No encontré un video/)
+  const fruta = rankRecipeVideos([
+    { id: 'mielmanzan1', title: 'Manzana con miel y azúcar', channel: 'Dulce', seconds: 180, description: 'mucha miel' },
+  ], { platillo: 'Manzana con canela', exclusions: [], diabetes: true })
+  assert.equal(fruta.length, 0)
+  const promo = rankRecipeVideos([
+    {
+      id: 'MApjmL_6xlA',
+      title: 'TINGA DE POLLO fácil',
+      channel: 'Rashel',
+      seconds: 292,
+      description: 'Tinga de pollo con jitomate. Receta de donas • DONAS DE AZÚCAR',
+    },
+  ], context)
+  assert.equal(promo[0]?.id, 'MApjmL_6xlA')
+  const conNopal = rankRecipeVideos([
+    {
+      id: 'DD6vtQku9_Q',
+      title: 'CÓMO HACER TINGA DE POLLO',
+      channel: 'Vicky',
+      seconds: 621,
+      description: 'Ingredientes: pollo y nopales picados.',
+    },
+  ], context)
+  assert.equal(conNopal.length, 0)
 })

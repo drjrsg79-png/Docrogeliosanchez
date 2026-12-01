@@ -246,9 +246,12 @@ function drawDayPages(doc, plan) {
       if (comida.porcion) block.push(`Porción: ${comida.porcion}`)
       if (ingLines.length) block.push(`Ingredientes: ${ingLines.join('; ')}.`)
       if (comida.equivalentes) block.push(`Equivalencia: ${comida.equivalentes}`)
-      if (comida.tip) block.push(`Preparación: ${comida.tip}`)
+      if (comida.video?.url && comida.video?.titulo) {
+        block.push(`Video: ${comida.video.titulo}${comida.video.canal ? ` · ${comida.video.canal}` : ''}`)
+      }
       const wrapped = block.flatMap((t) => doc.splitTextToSize(t, CONTENT_W - 8))
-      const h = 16 + wrapped.length * 4.1
+      const videoExtra = comida.video?.url ? 8 : 0
+      const h = 16 + wrapped.length * 4.1 + videoExtra
       y = nextPage(doc, y, h + 2)
 
       doc.setFillColor(...CREAM)
@@ -275,6 +278,13 @@ function drawDayPages(doc, plan) {
       if (wrapped.length) {
         doc.text(wrapped, M + 2, y)
         y += wrapped.length * 4.1
+      }
+      if (comida.video?.url) {
+        y += 1
+        setFont(doc, 'bold', 9)
+        doc.setTextColor(...TEAL)
+        doc.textWithLink('Ver video de la receta', M + 2, y, { url: comida.video.url })
+        y += 4
       }
       y += 5
     }

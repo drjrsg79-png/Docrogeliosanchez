@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { loadProfile, saveProfile, loadStore, saveStore, LOCAL_NOTE } from '../lib/localStore'
 import { AGENDA_URL, DOCTOR_DIET_LINE, WHATSAPP_DISPLAY, whatsappUrl } from '../lib/clinic'
@@ -10,6 +10,7 @@ import {
   MEAL_ORDER,
   calcDietTargets,
   dishKey,
+  hasDiabetes,
   hasMealSet,
   mainDishNames,
   normalizeDayMeals,
@@ -19,7 +20,34 @@ import { downloadDietPdf } from '../lib/dietPdf'
 import { fetchDietSegmentResilient, mensajeCorte } from '../lib/dietRequest'
 import { assemblePlan, daysToKeep, dietInputSignature, nextPendingDay, presentPlan } from '../lib/dietWeek'
 import { mealHits, parseExclusions, sanitizeMeals } from '../lib/foodExclusions'
+import { isConcreteWatchUrl, SIN_VIDEO } from '../lib/recipeVideo'
 import { formatShoppingListText, storeHomeLinks, storeLinks, whatsappListUrl } from '../lib/shoppingShare'
+
+const PRINCIPAL = new Set(['desayuno', 'comida', 'cena'])
+
+async function fetchRecipeVideo(platillo, profile) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 15000)
+  try {
+    const res = await fetch('/.netlify/functions/find-recipe-video', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        platillo,
+        allergies: profile.allergies,
+        preferences: profile.food_preferences,
+        diabetes: hasDiabetes(profile),
+      }),
+      signal: ctrl.signal,
+    })
+    const data = await res.json()
+    return isConcreteWatchUrl(data?.video?.url) ? data.video : null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 async function fetchFullDay(basePayload, usedDishes, onSegment) {
   if (onSegment) onSegment('manana')
@@ -126,6 +154,7 @@ export default function DietPlan() {
   const [progress, setProgress] = useState(null)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const videoFlight = useRef(new Set())
 
   useEffect(() => {
     const stored = loadStore('diet-plan', null)
@@ -140,6 +169,57 @@ export default function DietPlan() {
   function update(field, value) {
     setProfile((current) => ({ ...current, [field]: value }))
   }
+
+  function applyVideo(diaNombre, tipo, patch) {
+    setPlan((current) => {
+      if (!current?.dias?.some((day) => day.dia === diaNombre)) return current
+      const next = {
+        ...current,
+        dias: current.dias.map((day) => day.dia !== diaNombre ? day : {
+          ...day,
+          comidas: (day.comidas || []).map((meal) => meal.tipo === tipo ? { ...meal, ...patch } : meal),
+        }),
+      }
+      saveStore('diet-plan', next)
+      return next
+    })
+  }
+
+  function solicitarVideo(diaNombre, meal, onPatch) {
+    const key = `${diaNombre}|${meal.tipo}|${meal.platillo}`
+    if (!meal?.platillo || meal.video?.url || meal.videoNota || meal.videoEstado === 'buscando' || meal.videoEstado === 'sin_video') return
+    if (videoFlight.current.has(key)) return
+    videoFlight.current.add(key)
+    onPatch?.({ videoEstado: 'buscando' })
+    applyVideo(diaNombre, meal.tipo, { videoEstado: 'buscando' })
+    const principal = PRINCIPAL.has(meal.tipo)
+    fetchRecipeVideo(meal.platillo, profile).then((video) => {
+      const patch = video
+        ? { video, videoEstado: 'listo', videoNota: '' }
+        : {
+          video: null,
+          videoEstado: 'sin_video',
+          videoNota: principal ? SIN_VIDEO : '',
+        }
+      onPatch?.(patch)
+      applyVideo(diaNombre, meal.tipo, patch)
+    }).finally(() => {
+      videoFlight.current.delete(key)
+    })
+  }
+
+  const videosPendientes = (plan?.dias || [])
+    .flatMap((day) => (day.comidas || [])
+      .filter((meal) => meal.platillo && !meal.video?.url && !meal.videoNota && meal.videoEstado !== 'buscando' && meal.videoEstado !== 'sin_video')
+      .map((meal) => `${day.dia}|${meal.tipo}|${meal.platillo}`))
+    .join(';')
+
+  useEffect(() => {
+    if (generating || !videosPendientes) return
+    for (const day of plan?.dias || []) {
+      for (const meal of day.comidas || []) solicitarVideo(day.dia, meal)
+    }
+  }, [videosPendientes, generating])
 
   async function handleGenerate(event, mode) {
     event?.preventDefault()
@@ -224,6 +304,9 @@ export default function DietPlan() {
         const partial = assemblePlan({ targets, dias, profile, goal })
         setPlan(partial)
         saveStore('diet-plan', partial)
+        for (const meal of comidas) {
+          solicitarVideo(diaNombre, meal, (patch) => Object.assign(meal, patch))
+        }
         setProgress({ day: diaNombre, segment: 'listo', done: dias.length, attempt: 1 })
       }
     } finally {
@@ -460,7 +543,20 @@ export default function DietPlan() {
                       {ingredientes && <div className="card-meta">Ingredientes: {ingredientes}</div>}
                       <div className="card-meta">{comida.calorias} kcal · {comida.carbohidratos_g} g HC · {comida.proteina_g} g prot · {comida.grasas_g} g grasa</div>
                       {comida.equivalentes && <div className="card-meta">Equivalencia: {comida.equivalentes}</div>}
-                      {comida.tip && <div className="card-meta">Preparación: {comida.tip}</div>}
+                      {isConcreteWatchUrl(comida.video?.url) && (
+                        <>
+                          <a className="btn btn-secondary diet-video" href={comida.video.url} target="_blank" rel="noopener noreferrer">
+                            Ver video de la receta
+                          </a>
+                          <div className="card-meta diet-video-meta">{comida.video.titulo} · {comida.video.canal}</div>
+                        </>
+                      )}
+                      {!comida.video?.url && comida.videoEstado === 'buscando' && (
+                        <div className="card-meta">Buscando el video de la receta…</div>
+                      )}
+                      {!comida.video?.url && comida.videoNota && (
+                        <div className="card-meta">{comida.videoNota}</div>
+                      )}
                     </div>
                   )
                 })}
