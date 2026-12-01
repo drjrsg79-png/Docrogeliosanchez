@@ -47,7 +47,7 @@ function hasWord(text, word) {
   return new RegExp(`\\b${word}s?\\b`, 'i').test(stripAccents(text))
 }
 
-const DIFFERENT_DISH = ['agua', 'te', 'jugo', 'licuado', 'atole', 'smoothie', 'pasta', 'avena', 'empanada', 'empanadilla', 'hotcake', 'hotcakes']
+const DIFFERENT_DISH = ['agua', 'te', 'jugo', 'licuado', 'atole', 'smoothie', 'pasta', 'avena', 'empanada', 'empanadilla', 'hotcake', 'quesadilla', 'mantequilla']
 
 function sameDishKind(dish, title) {
   const dishText = stripAccents(dish)

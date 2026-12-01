@@ -451,4 +451,8 @@ test('el video de la receta es un watch concreto y no uno con nopal ni azúcar',
     { id: 'mheBc1GQ7yM', title: 'Té de manzana y canela', channel: 'Dietas', seconds: 200, description: 'té' },
   ], { platillo: 'Jícama con limón', exclusions: ['nopales'], diabetes: true })
   assert.equal(otraPreparacion.length, 0)
+  const quesadilla = rankRecipeVideos([
+    { id: 'abcdefghijk', title: 'Quesadillas de mantequilla de cacahuate con manzana', channel: 'Cocina', seconds: 300, description: 'postre' },
+  ], { platillo: 'Manzana con cacahuate natural', exclusions: ['nopales'], diabetes: true })
+  assert.equal(quesadilla.length, 0)
 })
