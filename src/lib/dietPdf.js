@@ -293,8 +293,16 @@ function drawShopping(doc, plan) {
   y += 6
   setFont(doc, 'normal', 8)
   doc.setTextColor(...MUTED)
-  doc.text('Agrupada por sección del mercado. Las cantidades son una guía para los siete días.', M, y)
-  y += 8
+  const days = plan.dias?.length || 0
+  const note = days >= 7
+    ? 'Agrupada por sección del mercado. Las cantidades son una guía para los siete días.'
+    : `Agrupada por sección del mercado. Cantidades según los ${days} días que se armaron.`
+  const noteLines = doc.splitTextToSize(note, CONTENT_W)
+  doc.text(noteLines, M, y)
+  y += noteLines.length * 4 + 1
+  const stores = doc.splitTextToSize('En la app puede buscar cada producto en Walmart, Chedraui o Rappi. El carrito no se llena solo.', CONTENT_W)
+  doc.text(stores, M, y)
+  y += stores.length * 4 + 3
 
   for (const group of groups) {
     y = nextPage(doc, y, 16)

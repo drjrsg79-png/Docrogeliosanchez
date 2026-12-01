@@ -1,4 +1,12 @@
 import { rateLimitAndSize } from './_shared/guard.mjs'
+import {
+  exclusionInstruction,
+  exclusionsRemain,
+  isEmptyAllergy,
+  mealHits,
+  parseExclusions,
+  sanitizeMeals,
+} from '../../src/lib/foodExclusions.js'
 
 const SEGMENTS = {
   manana: {
@@ -47,6 +55,18 @@ function extractJson(text) {
   }
 }
 
+function readApiKey() {
+  try {
+    if (typeof Netlify !== 'undefined' && Netlify.env?.get) {
+      const value = Netlify.env.get('ANTHROPIC_API_KEY')
+      if (value) return value
+    }
+  } catch {
+    // Fuera de Netlify se usa la variable de entorno del proceso.
+  }
+  return process.env.ANTHROPIC_API_KEY || ''
+}
+
 function expand(parsed) {
   const raw = parsed.comidas || parsed.c || []
   return {
@@ -74,7 +94,7 @@ function expand(parsed) {
 
 export default async function handler(request) {
   try {
-    const limited = rateLimitAndSize(request, { maxPerMin: 40, maxBytes: 80000 })
+    const limited = rateLimitAndSize(request, { maxPerMin: 80, maxBytes: 80000 })
     if (limited) return limited
     const body = await request.json()
     const {
@@ -105,14 +125,17 @@ export default async function handler(request) {
       ? `NO repitas estos platillos ya usados: ${usedDishes.join('; ')}.`
       : ''
 
+    const exclusiones = parseExclusions(allergies, preferences)
+    const prohibido = exclusionInstruction(exclusiones)
     const condiciones = []
     if (tieneDiabetes) {
       condiciones.push(`Diabetes: ${diabetesType}. Carga glucémica baja o moderada; reparte hidratos; no jugos ni harinas refinadas; tortilla de maíz, avena y fruta entera.`)
     }
     if (hipertension) condiciones.push('Hipertensión: sin sal de mesa ni embutidos; hierbas, ajo y limón.')
     if (erc) condiciones.push('Enfermedad renal crónica: proteína moderada; no abusar de plátano, naranja, jitomate o papa; sin sal añadida.')
-    if (allergies) condiciones.push(`Excluir: ${allergies}.`)
-    if (preferences) condiciones.push(`Preferencias: ${preferences}.`)
+    if (prohibido) condiciones.push(prohibido)
+    else if (allergies && !isEmptyAllergy(allergies)) condiciones.push(`Excluir: ${allergies}.`)
+    if (preferences) condiciones.push(`Preferencias del paciente: ${preferences}. Si pide quitar un alimento, no lo incluyas ni lo menciones.`)
     if (budget === 'accesible') condiciones.push('Ingredientes de mercado, de temporada, accesibles.')
     if (budget === 'moderado') condiciones.push('Ingredientes de supermercado mexicano, sin lujos.')
 
@@ -129,43 +152,66 @@ Reglas: exactamente ${seg.count} tiempos, en este orden: ${tiposList}. Platillos
 
 Forma: {"c":[{"t":"desayuno","p":"nombre","po":"medidas y g","i":[["item","1 taza",150,"Verduras y hortalizas"]],"k":0,"h":0,"pr":0,"g":0,"e":"equivalencia breve","s":"preparación breve"}]}`
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-5',
-        max_tokens: 2000,
-        thinking: { type: 'disabled' },
-        system: systemPrompt,
-        messages: [{ role: 'user', content: `JSON compacto de ${day} (${seg.label}), forma {"c":[...]}` }],
-      }),
-    })
+    const apiKey = readApiKey()
+    if (!apiKey) return json({ error: 'No se pudo preparar el menú en este momento. Intenta de nuevo.' }, 500)
 
-    const data = await response.json()
-    if (!response.ok) {
-      console.log('anthropic_error', response.status, data?.error?.type || '')
-      return json({ error: data.error?.message || 'Error al generar el día' }, 500)
+    async function askModel(extra) {
+      const ban = exclusiones.length
+        ? ` Sin estos alimentos y sin nombrarlos: ${exclusiones.join(', ')}.`
+        : ''
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify({
+          model: 'claude-sonnet-5',
+          max_tokens: 2000,
+          thinking: { type: 'disabled' },
+          system: systemPrompt,
+          messages: [{
+            role: 'user',
+            content: `JSON compacto de ${day} (${seg.label}).${ban}${extra ? ` ${extra}` : ''} Forma {"c":[...]}`,
+          }],
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) {
+        console.log('anthropic_error', response.status, data?.error?.type || '')
+        const error = new Error(data.error?.message || 'Error al generar el día')
+        error.status = response.status
+        throw error
+      }
+      const textContent = data.content?.find((c) => c.type === 'text')?.text
+        || data.content?.map((c) => c.text).filter(Boolean).join('\n')
+        || ''
+      const contentTypes = (data.content || []).map((c) => c.type)
+      console.log('diet_day', day, segment, 'stop', data.stop_reason, 'chars', textContent.length, 'types', contentTypes)
+      try {
+        return expand(extractJson(textContent))
+      } catch (err) {
+        console.log('parse_fail', err.message, textContent.slice(0, 240))
+        throw new Error('No se pudo interpretar el menú del día. Intenta de nuevo.')
+      }
     }
 
-    const textContent = data.content?.find((c) => c.type === 'text')?.text
-      || data.content?.map((c) => c.text).filter(Boolean).join('\n')
-      || ''
-    const contentTypes = (data.content || []).map((c) => c.type)
-    console.log('diet_day', day, segment, 'stop', data.stop_reason, 'chars', textContent.length, 'types', contentTypes)
-
-    let parsed
-    try {
-      parsed = expand(extractJson(textContent))
-    } catch (err) {
-      console.log('parse_fail', err.message, textContent.slice(0, 240))
-      return json({ error: 'No se pudo interpretar el menú del día. Intenta de nuevo.' }, 500)
+    let parsed = await askModel('')
+    let hits = parsed.comidas?.flatMap((meal) => mealHits(meal, exclusiones)) || []
+    if (exclusiones.length && hits.length) {
+      console.log('diet_exclusion_retry', day, segment, hits.join(','))
+      parsed = await askModel(`El intento anterior incluyó un alimento prohibido (${[...new Set(hits)].join(', ')}). Rehaz el JSON sin esa palabra.`)
+      hits = parsed.comidas?.flatMap((meal) => mealHits(meal, exclusiones)) || []
+    }
+    if (exclusiones.length && hits.length) {
+      parsed = { comidas: sanitizeMeals(parsed.comidas, exclusiones) }
     }
     if (!Array.isArray(parsed.comidas) || parsed.comidas.length < seg.count) {
       return json({ error: 'El menú del día llegó incompleto. Intenta de nuevo.' }, 500)
+    }
+    if (exclusiones.length && (exclusionsRemain(parsed.comidas, exclusiones) || parsed.comidas.some((meal) => meal.platillo === 'Platillo casero ajustado'))) {
+      return json({ error: 'El menú incluyó un alimento que pediste evitar. Intenta de nuevo.' }, 500)
     }
 
     return json(parsed)

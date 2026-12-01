@@ -1,3 +1,5 @@
+import { textHasTerm } from './foodExclusions.js'
+
 export const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo']
 
 export const DAY_THEMES = {
@@ -232,38 +234,134 @@ function sectionOf(raw) {
   return 'Abarrotes y otros'
 }
 
-export function buildShoppingList(dias) {
+const QTY_UNITS = [
+  ['pieza', 'pieza', 'piezas'],
+  ['taza', 'taza', 'tazas'],
+  ['cucharada', 'cucharada', 'cucharadas'],
+  ['cucharadita', 'cucharadita', 'cucharaditas'],
+  ['rebanada', 'rebanada', 'rebanadas'],
+  ['lata', 'lata', 'latas'],
+  ['diente', 'diente', 'dientes'],
+  ['rama', 'rama', 'ramas'],
+  ['filete', 'filete', 'filetes'],
+  ['paquete', 'paquete', 'paquetes'],
+]
+
+function formatQty(n) {
+  const quarters = Math.round(n * 4) / 4
+  const fractions = {
+    0.25: '1/4',
+    0.5: '1/2',
+    0.75: '3/4',
+    1.25: '1 1/4',
+    1.5: '1 1/2',
+    1.75: '1 3/4',
+    2.25: '2 1/4',
+    2.5: '2 1/2',
+    2.75: '2 3/4',
+  }
+  if (Math.abs(n - quarters) < 0.06 && fractions[quarters]) return fractions[quarters]
+  const rounded = Math.round(n * 10) / 10
+  if (Math.abs(rounded - Math.round(rounded)) < 0.05) return String(Math.round(rounded))
+  return rounded.toFixed(1).replace('.', ',')
+}
+
+const UNIT_PATTERN = 'piezas?|tazas?|cucharaditas?|cucharadas?|rebanadas?|latas?|dientes?|ramas?|filetes?|paquetes?'
+
+function unitKey(word) {
+  const plain = stripAccents(word)
+  const unit = [...QTY_UNITS].sort((a, b) => b[0].length - a[0].length).find(([key]) => plain.startsWith(key))
+  return unit ? unit[0] : null
+}
+
+function householdUnits(medida) {
+  let text = String(medida || '')
+  const found = []
+  const fraction = text.match(new RegExp(`(\\d+)\\s*/\\s*(\\d+)\\s*(?:de\\s+)?(${UNIT_PATTERN})`, 'i'))
+  if (fraction) {
+    const key = unitKey(fraction[3])
+    const n = Number(fraction[1]) / Number(fraction[2])
+    if (key && n > 0) found.push({ key, n })
+    text = text.replace(fraction[0], ' ')
+  }
+  const whole = text.match(new RegExp(`(\\d+(?:[.,]\\d+)?)\\s*(?:de\\s+)?(${UNIT_PATTERN})`, 'i'))
+  if (whole) {
+    const key = unitKey(whole[2])
+    const n = parseFloat(whole[1].replace(',', '.'))
+    if (key && n > 0) found.push({ key, n })
+  }
+  return found
+}
+
+function gramsOf(ing) {
+  const direct = Number(ing?.gramos)
+  if (Number.isFinite(direct) && direct > 0) return direct
+  const match = String(ing?.medida || '').match(/(\d+(?:[.,]\d+)?)\s*g\b/i)
+  if (!match) return 0
+  const n = parseFloat(match[1].replace(',', '.'))
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+function weeklyDetail(bucket) {
+  const bits = []
+  for (const [key, one, many] of QTY_UNITS) {
+    const n = bucket.units[key]
+    if (!n) continue
+    const shown = formatQty(n)
+    bits.push(`${shown} ${n < 2 ? one : many}`)
+  }
+  if (bucket.grams >= 10) {
+    const grams = bucket.grams >= 80 ? Math.round(bucket.grams / 10) * 10 : Math.round(bucket.grams)
+    bits.push(`unos ${grams} g`)
+  }
+  if (!bits.length) {
+    return bucket.count > 1 ? `${bucket.count} veces en la semana` : 'para la semana'
+  }
+  return `${bits.join(' · ')} en la semana`
+}
+
+function labelItem(item) {
+  const text = String(item || '').trim()
+  if (!text) return ''
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+export function buildShoppingList(dias, exclusions = []) {
   const map = new Map()
   for (const dia of dias || []) {
     for (const comida of dia.comidas || []) {
       for (const ing of comida.ingredientes || []) {
         const item = String(ing.item || '').trim()
         if (!item) continue
+        if (exclusions.length && textHasTerm(`${item} ${ing.medida || ''}`, exclusions)) continue
         const section = sectionOf(ing)
         const key = `${section}::${dishKey(item)}`
-        const medida = [ing.medida, ing.gramos ? `${ing.gramos} g` : '']
-          .filter(Boolean)
-          .join(' · ')
-        const prev = map.get(key)
-        if (!prev) {
-          map.set(key, { seccion: section, item, medidas: medida ? [medida] : [] })
-        } else if (medida && !prev.medidas.includes(medida) && prev.medidas.length < 4) {
-          prev.medidas.push(medida)
+        const prev = map.get(key) || {
+          seccion: section,
+          item: labelItem(item),
+          grams: 0,
+          count: 0,
+          units: {},
         }
+        prev.grams += gramsOf(ing)
+        prev.count += 1
+        for (const unit of householdUnits(ing.medida)) {
+          prev.units[unit.key] = (prev.units[unit.key] || 0) + unit.n
+        }
+        map.set(key, prev)
       }
     }
   }
-  const groups = SHOP_SECTIONS.map((seccion) => ({
+  return SHOP_SECTIONS.map((seccion) => ({
     seccion,
     items: [...map.values()]
-      .filter((i) => i.seccion === seccion)
+      .filter((item) => item.seccion === seccion)
       .sort((a, b) => a.item.localeCompare(b.item, 'es'))
-      .map((i) => ({
-        item: i.item,
-        detalle: i.medidas.join('; '),
+      .map((item) => ({
+        item: item.item,
+        detalle: weeklyDetail(item),
       })),
-  })).filter((g) => g.items.length > 0)
-  return groups
+  })).filter((group) => group.items.length > 0)
 }
 
 export function buildRecommendations(profile = {}, targets = {}, goal = '') {
